@@ -1,6 +1,8 @@
 import asyncio
+import os
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 
 from app.api.http_endpoints import router as http_router
@@ -9,11 +11,25 @@ from app.core.database import start_database
 from app.core.logs import init_logging
 
 
+async def test_web_connection():
+    url = f"{os.getenv('WEB_URL')}/birds/get_data"  #  ПРОВЕРКА
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            response = await client.get(url)
+            return {
+                "status": "success",
+                "web_response_status": response.status_code,
+                "web_response_body": response.text[:100],
+            }
+    except httpx.RequestError as exc:
+        return {"status": "error", "message": f"Не удалось подключиться {exc}"}
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_logging()
     await start_database()
-
+    await test_web_connection()
     # --- TCP server -----------------------------------------------------------
     stop_event = None
     tcp_task = None
