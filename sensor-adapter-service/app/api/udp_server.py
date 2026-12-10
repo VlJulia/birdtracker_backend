@@ -17,24 +17,24 @@ class UDPProtocol(asyncio.DatagramProtocol):
         logger.info(f"UDP server started on {transport.get_extra_info('sockname')}")
 
     def datagram_received(self, data: bytes, addr):
-        # без ссылки на задачу сборщик мусора может прервать обработку пакета
         task = asyncio.create_task(self._process(data, addr))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
     async def _process(self, data: bytes, addr):
         logger.info(f"Processing request from UDP client {addr}")
-        response = b""
 
         try:
-            result = await adapter.process_packet(data, "UDP")
-            response = f"OK {result['saved_messages']}\n".encode()
-        except Exception as e:
-            logger.exception(f"Error processing UDP packet from {addr}")
-            response = f"ERR {e}\n".encode()
+            response_bytes = await adapter.process_packet(data)
 
-        self.transport.sendto(response, addr)
-        logger.info(f"UDP client {addr} processed")
+            if response_bytes:
+                self.transport.sendto(response_bytes, addr)
+                logger.info(f"Sent {len(response_bytes)} bytes response to {addr}")
+            else:
+                logger.debug(f"No response required for packet from {addr}")
+
+        except Exception as e:
+            logger.exception(f"Error processing UDP packet from {addr}: {e}")
 
     def error_received(self, exc):
         logger.error(f"UDP error: {exc}")
@@ -46,12 +46,10 @@ class UDPProtocol(asyncio.DatagramProtocol):
 async def run_udp_server(host: str, port: int, stop_event: asyncio.Event):
     logger.info(f"Starting udp server on host={host}, port={port}")
     loop = asyncio.get_running_loop()
-
     transport, protocol = await loop.create_datagram_endpoint(
         lambda: UDPProtocol(stop_event),
         local_addr=(host, port),
     )
-
     try:
         await stop_event.wait()
     finally:

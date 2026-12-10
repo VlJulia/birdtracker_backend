@@ -1,9 +1,15 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import desc
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.models import CommandPriority, CommandStatus
-from app.schemas import CommandStatusCreate, CommandStatusResponse, CommandStatusUpdate
+from app.schemas import (
+    CommandSentPayload,
+    CommandStatusCreate,
+    CommandStatusResponse,
+    CommandStatusUpdate,
+)
 
 router = APIRouter(prefix="/command-status", tags=["Commands Status"])
 
@@ -66,6 +72,9 @@ def get_command_statuses(
     firmware_id: int | None = Query(None, description="ID прошивки"),
     priority: int | None = Query(None, description="Приоритет"),
     status: str | None = Query(None, description="Статус"),
+    sort_priority: bool | None = Query(True, description="Сортировка"),
+    hide_done: bool | None = Query(True, description="Без уже сделанных"),
+    send_first: bool | None = Query(True, description="Сортировка по отправленным"),
     db: Session = Depends(get_db),
 ):
     query = db.query(CommandStatus).options(joinedload(CommandStatus.command))
@@ -80,6 +89,37 @@ def get_command_statuses(
         query = query.filter(CommandStatus.priority == priority)
     if status is not None:
         query = query.filter(CommandStatus.status == status)
+    if hide_done:
+        query = query.filter(CommandStatus.status != "done")
+
+    order_criteria = []
+
+    if send_first:
+        order_criteria.append(desc(CommandStatus.status == "sent"))
+    if sort_priority:
+        order_criteria.append(CommandStatus.priority)
+
+    if order_criteria:
+        query = query.order_by(*order_criteria)
+
+    return query.all()
+
+
+@router.get("/actual/{sensor_id}", response_model=list[CommandStatusResponse])
+def get_actual_command(
+    sensor_id: int,
+    firmware_id: int | None = Query(None, description="ID прошивки"),
+    db: Session = Depends(get_db),
+):
+    query = db.query(CommandStatus).options(joinedload(CommandStatus.command))
+    query = query.filter(CommandStatus.sensor_id == sensor_id)
+    if firmware_id is not None:
+        query = query.filter(CommandStatus.firmware_id == firmware_id)
+    query = query.filter(CommandStatus.status != "done")
+
+    order_criteria = [desc(CommandStatus.status == "sent"), CommandStatus.priority]
+    query = query.order_by(*order_criteria)
+
     return query.all()
 
 
@@ -105,38 +145,33 @@ def put_command(
     return command
 
 
-@router.put("/sent/{command_id}", response_model=CommandStatusUpdate)
-def update_command_status_sent(command_id: int, db: Session = Depends(get_db)):
+@router.post("/{command_id}/sent", response_model=CommandStatusUpdate)
+def update_command_status_sent(
+    command_id: int,
+    payload: CommandSentPayload,
+    db: Session = Depends(get_db),
+):
     command = db.query(CommandStatus).filter(CommandStatus.id == command_id).first()
-
     if not command:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Команда не найдена"
-        )
+        raise HTTPException(status_code=404, detail="Команда не найдена")
 
     command.status = "sent"
-
+    command.session_key = payload.session_key
+    command.msg_number = payload.msg_number
     db.commit()
     db.refresh(command)
-
     return command
 
 
-@router.put("/done/{command_id}", response_model=CommandStatusUpdate)
+@router.post("/{command_id}/done", status_code=status.HTTP_204_NO_CONTENT)
 def update_command_status_done(command_id: int, db: Session = Depends(get_db)):
     command = db.query(CommandStatus).filter(CommandStatus.id == command_id).first()
-
     if not command:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Команда не найдена"
         )
-
-    command.status = "done"
-
+    db.delete(command)
     db.commit()
-    db.refresh(command)
-
-    return command
 
 
 @router.delete("/{command_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -101,7 +101,9 @@ class CommandStatusResponse(BaseModel):
 
 class CommandStatusUpdate(BaseModel):
     status: str = Field(..., pattern="^(pending|sent|done)$")
-    priority: int | None = None
+    priority: int | None
+    session_key: int | None
+    msg_number: int | None
 
 
 class CommandExecutionResponse(BaseModel):
@@ -113,3 +115,8 @@ class CommandExecutionResponse(BaseModel):
     firmware_id: int
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CommandSentPayload(BaseModel):
+    session_key: int
+    msg_number: int

@@ -9,6 +9,7 @@ from app.api.http_endpoints import router as http_router
 from app.config.settings import settings
 from app.core.database import start_database
 from app.core.logs import init_logging
+from app.routers import sensors_messages
 
 
 async def test_web_connection():
@@ -68,3 +69,4 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Sensor Adapter Service", lifespan=lifespan)
 app.include_router(http_router, prefix="/api/v1")
+app.include_router(sensors_messages.router, prefix="/api/v1/sensors_messages")

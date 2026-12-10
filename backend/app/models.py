@@ -88,6 +88,8 @@ class CommandStatus(Base):
 
     command = relationship("Commands", backref="device_commands")
     firmware = relationship("SensorVersion", backref="device_commands")
+    msg_number = Column(Integer, nullable=True)
+    session_key = Column(Integer, nullable=True)
 
     __table_args__ = (
         # Для того чтоб быстро взять
